@@ -117,7 +117,22 @@ def process_url(url):
 	host = url.scheme + '://' + url.netloc
 	if host not in urlmap:
 		urlmap[host] = {}
-	path, params = url.path, params_to_dict(url.query)
+	
+	path = url.path
+	query = url.query
+	
+	
+	if url.fragment:
+		fragment_parsed = urlparse('//' + url.fragment)
+		fragment_path = fragment_parsed.path
+		fragment_query = fragment_parsed.query
+		
+		if fragment_path:
+			path = path + '#' + fragment_path
+		if fragment_query:
+			query = query + '&' + fragment_query if query else fragment_query
+	
+	params = params_to_dict(query)
 	new_params = [] if not params else [param for param in params.keys() if param not in params_seen]
 	keep_url = apply_filters(path, params)
 	if not keep_url:
