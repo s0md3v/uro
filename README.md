@@ -59,3 +59,20 @@ For granular control, uro supports the following filters:
 8. **vuln:** only output urls with parameters that are know to be vulnerable. [More info.](https://github.com/s0md3v/parth)
 
 Example: `uro --filters hasexts hasparams`
+
+### Fragments and path parameters
+uro keeps `#fragment` and `;params` (e.g. `;jsessionid=ABC`) in its output:
+
+```
+https://example.com/shop/item;sid=ABC?id=42#top
+```
+
+They take no part in deduplication, so the number of output urls is unaffected: each
+url uro keeps carries the fragment and path parameters of the input line that produced
+it. If that line had none, none are printed, even when a url that got deduplicated away
+had them. This keeps every output line a url that was really seen: uro never stitches
+a session id from one line onto the query of another.
+
+**Note:** a trailing slash is only stripped when the url actually ends with one, so
+`https://example.com/page/#top` keeps its slash while `https://example.com/page/` does
+not. Both may therefore appear in the output.
