@@ -29,10 +29,8 @@ def params_to_dict(params):
 	if params:
 		for pair in params.split('&'):
 			parts = pair.split('=')
-			try:
+			if len(parts) > 1:
 				the_dict[parts[0]] = parts[1]
-			except IndexError:
-				pass
 	return the_dict
 
 
