@@ -1,7 +1,10 @@
 import re
 
 re_content = re.compile(r'(post|blog)s?|docs|support/|/(\d{4}|pages?)/\d+/')
-content_patterns = []
+# known content prefixes, bucketed by length: {length: {prefix, ...}}
+# lets us test a path against every known prefix with one set lookup per
+# distinct length instead of scanning the whole prefix list
+content_patterns = {}
 
 """
 --- NOTE ---
@@ -16,7 +19,7 @@ def check_ext(path, exts):
 	"""
 	not a filter, checks if a url has an extension and if it's in the given list
 	"""
-	if '.' not in path.split('/')[-1]:
+	if '.' not in path[path.rfind('/') + 1:]:
 		return False, False
 	return True, path.lower().endswith(exts)
 
@@ -67,15 +70,22 @@ def remove_content(path, params, meta):
 
 	returns False if it is
 	"""
-	for part in path.split('/'):
-		if part.count('-') > 3:
+	if path.count('-') > 3:
+		for part in path.split('/'):
+			if part.count('-') > 3:
+				return False
+	path_len = len(path)
+	for length, prefixes in content_patterns.items():
+		if length <= path_len and path[:length] in prefixes:
 			return False
-	if path.startswith(tuple(content_patterns)):
-		return False
-	else:
-		match = re.search(re_content,path)
-		if match:
-			content_patterns.append(path[:match.end()])
+	match = re_content.search(path)
+	if match:
+		prefix = path[:match.end()]
+		bucket = content_patterns.get(len(prefix))
+		if bucket is None:
+			content_patterns[len(prefix)] = {prefix}
+		else:
+			bucket.add(prefix)
 	return True
 
 def has_vuln_param(path, params, meta):
