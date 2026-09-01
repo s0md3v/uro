@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+
+# packaging artefacts
+build/
+dist/
+*.egg-info/
