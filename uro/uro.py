@@ -79,19 +79,44 @@ if args.whitelist:
 	ext_list = tuple(clean_nargs(args.whitelist))
 
 
+# built once instead of per url; the filter functions never mutate it
+meta = {
+	'strict': True if ('hasext' or 'noext') in filters else False,
+	'ext_list': ext_list,
+	'vuln_params': vuln_params,
+}
+
+# resolve filter names to functions once, so the hot loop skips the dict lookups
+active_filter_funcs = [filter_map[name] for name in active_filters]
+
+# shared placeholder for the common case of a url without ;params and without a
+# fragment, so the overwhelming majority of entries allocate nothing extra
+NO_EXTRA = ('', '')
+
+
+def url_extra(url):
+	"""
+	the bits of a url uro keeps but never keys on: ;params and #fragment
+	"""
+	if url.params or url.fragment:
+		return (url.params, url.fragment)
+	return NO_EXTRA
+
+
 def create_pattern(path):
 	"""
 	creates patterns for urls with integers in them
+
+	the result is only ever used as a key in patterns_seen, never matched
+	against, so it stays a string instead of a compiled pattern
 	"""
-	new_parts = []
+	parts = re.escape(path).split('/')
 	last_index = 0
-	for i, part in enumerate(re.escape(path).split('/')):
+	for i, part in enumerate(parts):
 		if part.isdigit():
 			last_index = i
-			new_parts.append('\\d+')
-		else:
-			new_parts.append(part)
-	return re.compile('/'.join(new_parts[:last_index + 1]))
+			parts[i] = '\\d+'
+	return '/'.join(parts[:last_index + 1])
 
 
 def apply_filters(path, params):
@@ -99,13 +124,8 @@ def apply_filters(path, params):
 	apply filters to a url
 	returns True if the url should be kept
 	"""
-	meta = {
-		'strict': True if ('hasext' or 'noext') in filters else False,
-		'ext_list': ext_list,
-		'vuln_params': vuln_params,
-	}
-	for filter in active_filters:
-		if not filter_map[filter](path, params, meta):
+	for filter_func in active_filter_funcs:
+		if not filter_func(path, params, meta):
 			return False
 	return True
 
@@ -115,29 +135,44 @@ def process_url(url):
 	processes a url
 	"""
 	host = url.scheme + '://' + url.netloc
-	if host not in urlmap:
-		urlmap[host] = {}
+	host_map = urlmap.get(host)
+	if host_map is None:
+		host_map = urlmap[host] = {}
 	path, params = url.path, params_to_dict(url.query)
-	new_params = [] if not params else [param for param in params.keys() if param not in params_seen]
-	keep_url = apply_filters(path, params)
-	if not keep_url:
+	if not apply_filters(path, params):
 		return
+	new_params = [param for param in params if param not in params_seen] if params else []
 	params_seen.update(new_params)
-	new_path = path not in urlmap[host]
-	if new_path:
+	# each entry is (list of param dicts, union of their keys, extras); keeping
+	# the union around avoids rebuilding it from scratch on every duplicate path.
+	# extras runs parallel to the output lines: an empty param_sets still means
+	# one line, so extras always holds at least one element.
+	entry = host_map.get(path)
+	if entry is None:
+		# the pattern check has to stay ahead of the entry creation below,
+		# otherwise a url we are about to drop would still add an output line
 		if re_int.search(path):
 			pattern = create_pattern(path)
 			if pattern in patterns_seen:
 				return
 			patterns_seen.add(pattern)
-		urlmap[host][path] = []
+		param_sets, seen_keys = [], set()
+		host_map[path] = (param_sets, seen_keys, [url_extra(url)])
 		if params:
-			urlmap[host][path].append(params)
+			param_sets.append(params)
+			seen_keys.update(params)
 	else:
-		if new_params:
-			urlmap[host][path].append(params)
-		elif compare_params(urlmap[host][path], params):
-			urlmap[host][path].append(params)
+		param_sets, seen_keys, extras = entry
+		if new_params or not seen_keys.issuperset(params):
+			if param_sets:
+				extras.append(url_extra(url))
+			else:
+				# the bare line is replaced by this url's line, so its extras go too
+				extras[0] = url_extra(url)
+			param_sets.append(params)
+			seen_keys.update(params)
+		# a duplicate contributes nothing: every output line carries the extras
+		# of the url that created it, so uro never emits a url it never saw
 
 
 def process_line(line):
@@ -164,12 +199,38 @@ def main():
 		print('[ERROR] No input file or stdin.', file=sys.stderr)
 		exit(1)
 
-	og_stdout = sys.stdout
-	sys.stdout = open(args.output_file, 'a+') if args.output_file else sys.stdout
-	for host, value in urlmap.items():
-		for path, params in value.items():
-			if params:
-				for param in params:
-					print(host + path + dict_to_params(param))
-			else:
-				print(host + path)
+	output = open(args.output_file, 'a+') if args.output_file else sys.stdout
+	try:
+		# batching the lines keeps us out of one write call per url
+		buffer = []
+		for host, value in urlmap.items():
+			for path, (param_sets, _, extras) in value.items():
+				base = host + path
+				if param_sets:
+					# indexed on purpose: zip would silently drop lines if the
+					# two lists ever fell out of step, an IndexError says so
+					for i, param in enumerate(param_sets):
+						path_params, fragment = extras[i]
+						line = base
+						if path_params:
+							line += ';' + path_params
+						line += dict_to_params(param)
+						if fragment:
+							line += '#' + fragment
+						buffer.append(line + '\n')
+				else:
+					path_params, fragment = extras[0]
+					line = base
+					if path_params:
+						line += ';' + path_params
+					if fragment:
+						line += '#' + fragment
+					buffer.append(line + '\n')
+				if len(buffer) >= 8192:
+					output.writelines(buffer)
+					buffer.clear()
+		if buffer:
+			output.writelines(buffer)
+	finally:
+		if output is not sys.stdout:
+			output.close()
