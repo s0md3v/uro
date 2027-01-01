@@ -131,6 +131,8 @@ def process_url(url):
 				return
 			patterns_seen.add(pattern)
 		urlmap[host][path] = []
+		if 'removecontent' in active_filters:
+			remember_content_pattern(path)
 		if params:
 			urlmap[host][path].append(params)
 	else:
