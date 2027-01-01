@@ -144,7 +144,9 @@ def process_line(line):
 	"""
 	processes a single line from input
 	"""
-	cleanline = line.strip() if keepslash else line.strip().rstrip('/')
+	cleanline = line.strip()
+	if not keepslash and '?' not in cleanline:
+		cleanline = cleanline.rstrip('/')
 	try:
 		parsed_url = urlparse(cleanline)
 		if parsed_url.netloc:

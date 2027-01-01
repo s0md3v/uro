@@ -28,7 +28,7 @@ def params_to_dict(params):
 	the_dict = {}
 	if params:
 		for pair in params.split('&'):
-			parts = pair.split('=')
+			parts = pair.split('=', 1)
 			try:
 				the_dict[parts[0]] = parts[1]
 			except IndexError:
