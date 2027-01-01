@@ -154,9 +154,14 @@ def process_line(line):
 
 def main():
 	if args.input_file:
-		with open(args.input_file, 'r', encoding='utf-8', errors='ignore') as input_file:
-			for line in input_file:
-				process_line(line)
+		try:
+			with open(args.input_file, 'r', encoding='utf-8', errors='ignore') as input_file:
+				for line in input_file:
+					process_line(line)
+		except FileNotFoundError:
+			sys.exit('[ERROR] Input file not found: {}'.format(args.input_file))
+		except OSError as error:
+			sys.exit('[ERROR] Cannot read input file {}: {}'.format(args.input_file, error.strerror))
 	elif not sys.stdin.isatty():
 		for line in io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8', errors='ignore'):
 			process_line(line)
@@ -164,12 +169,21 @@ def main():
 		print('[ERROR] No input file or stdin.', file=sys.stderr)
 		exit(1)
 
-	og_stdout = sys.stdout
-	sys.stdout = open(args.output_file, 'a+') if args.output_file else sys.stdout
+	if args.output_file:
+		try:
+			with open(args.output_file, 'a') as output_file:
+				write_urls(output_file)
+		except OSError as error:
+			sys.exit('[ERROR] Cannot write output file {}: {}'.format(args.output_file, error.strerror))
+	else:
+		write_urls(sys.stdout)
+
+
+def write_urls(output):
 	for host, value in urlmap.items():
 		for path, params in value.items():
 			if params:
 				for param in params:
-					print(host + path + dict_to_params(param))
+					print(host + path + dict_to_params(param), file=output)
 			else:
-				print(host + path)
+				print(host + path, file=output)
