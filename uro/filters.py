@@ -70,13 +70,13 @@ def remove_content(path, params, meta):
 	for part in path.split('/'):
 		if part.count('-') > 3:
 			return False
-	if path.startswith(tuple(content_patterns)):
-		return False
-	else:
-		match = re.search(re_content,path)
-		if match:
-			content_patterns.append(path[:match.end()])
-	return True
+	return not path.startswith(tuple(content_patterns))
+
+def remember_content_pattern(path):
+	"""Record a content prefix only after its first URL is retained."""
+	match = re_content.search(path)
+	if match:
+		content_patterns.append(path[:match.end()])
 
 def has_vuln_param(path, params, meta):
 	"""
